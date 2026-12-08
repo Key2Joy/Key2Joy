@@ -127,14 +127,18 @@ public sealed partial class MainWindow : Window, IAcceptAppCommands
             return;
         }
 
-        var profile = MappingProfile.Load(file.Path);
+        MappingProfile profile;
 
-        if (profile == null)
+        try
+        {
+            profile = MappingProfile.Load(file.Path);
+        }
+        catch (MappingProfileLoadException ex)
         {
             await ShowError(
                 this.Content.XamlRoot,
                 "Failed to load profile!",
-                "The selected profile was corrupt!\n\nPlease help us by reporting this bug on GitHub."
+                ex.Message
             );
 
             return;

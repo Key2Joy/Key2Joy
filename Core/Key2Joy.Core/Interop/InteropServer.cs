@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using Key2Joy.Contracts;
 using Key2Joy.Interop.Commands;
 using Key2Joy.Mapping;
 
@@ -38,7 +39,18 @@ public class InteropServer : IInteropServer, IDisposable
         => this.manager.CallOnUiThread(()
         =>
         {
-            var profile = MappingProfile.Load(command.ProfilePath);
+            MappingProfile profile;
+
+            try
+            {
+                profile = MappingProfile.Load(command.ProfilePath);
+            }
+            catch (MappingProfileLoadException ex)
+            {
+                Output.WriteLine(ex.Message);
+                return;
+            }
+
             this.manager.ArmMappings(profile);
         });
 

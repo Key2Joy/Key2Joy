@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
@@ -188,29 +189,118 @@ public class MappingProfile
         return lastLoadedPath;
     }
 
+    /// <summary>
+    /// Loads the profile at the given path (or the profile with that name in the save directory).
+    /// </summary>
+    /// <exception cref="MappingProfileLoadException">When the file can't be found, read or parsed.</exception>
     public static MappingProfile Load(string filePath, bool suppressMessageBox = false)
     {
         var options = GetSerializerOptions();
         MappingProfile profile;
 
-        filePath = ResolveProfilePath(filePath);
+        var resolvedPath = ResolveProfilePath(filePath)
+            ?? throw new MappingProfileLoadException(filePath, "The file does not exist.");
 
-        profile = JsonSerializer.Deserialize<MappingProfile>(File.ReadAllText(filePath), options);
-
-        if (profile.PostLoad(filePath, suppressMessageBox))
+        try
         {
-            return profile;
+            profile = JsonSerializer.Deserialize<MappingProfile>(File.ReadAllText(resolvedPath), options);
+
+            if (profile == null)
+            {
+                throw new MappingProfileLoadException(resolvedPath, "The file does not contain a profile.");
+            }
+
+            // Upgrading an old profile writes a backup and saves, which can fail too
+            profile.PostLoad(resolvedPath, suppressMessageBox);
+        }
+        catch (MappingProfileLoadException)
+        {
+            throw;
+        }
+        catch (JsonException ex)
+        {
+            throw new MappingProfileLoadException(resolvedPath, ex);
+        }
+        catch (Exception ex)
+        {
+            // Valid JSON with an unexpected structure (e.g. a missing "$type" or a null action) fails
+            // with all sorts of exceptions from the converters and constructors.
+            throw new MappingProfileLoadException(
+                resolvedPath,
+                $"The profile is missing data or has data in an unexpected place ({ex.GetType().Name}: {ex.Message})",
+                ex);
         }
 
-        return null;
+        return profile;
     }
 
-    public static MappingProfile RestoreLastLoaded()
+    /// <summary>
+    /// Loads the profile that was last loaded. If that profile can't be loaded (e.g. because it was
+    /// edited by hand and is no longer valid JSON) the default profile is loaded instead, or if that
+    /// fails too, a new empty profile is created. The broken profile file is left untouched so the
+    /// user can fix it.
+    /// </summary>
+    /// <param name="loadError">Why the last loaded profile could not be loaded, or null if it loaded fine.</param>
+    /// <param name="suppressMessageBox">Don't show a message box when an old profile is upgraded.</param>
+    public static MappingProfile RestoreLastLoaded(out MappingProfileLoadException loadError, bool suppressMessageBox = false)
     {
+        loadError = null;
         var lastLoadedPath = ResolveLastLoadedProfilePath();
 
-        return Load(lastLoadedPath);
+        try
+        {
+            return Load(lastLoadedPath, suppressMessageBox);
+        }
+        catch (MappingProfileLoadException ex)
+        {
+            loadError = ex;
+            Output.WriteLine(ex.Message);
+        }
+
+        var defaultPath = GetDefaultPath();
+
+        if (!IsSamePath(lastLoadedPath, defaultPath))
+        {
+            try
+            {
+                ExtractDefaultIfNotExists();
+
+                return Load(defaultPath, suppressMessageBox);
+            }
+            catch (MappingProfileLoadException ex)
+            {
+                Output.WriteLine(ex.Message);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Output.WriteLine(ex.Message);
+            }
+        }
+
+        // Neither profile could be loaded. Start with an empty profile rather than refusing to start.
+        MappingProfile emptyProfile = new("New Profile");
+
+        try
+        {
+            emptyProfile.Save();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Still better to start with an unsaved profile than not at all
+            Output.WriteLine(ex.Message);
+        }
+
+        return emptyProfile;
     }
+
+    /// <summary>
+    /// Whether this profile is stored at the default profile path.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsDefault => this.FilePath != null && IsSamePath(this.FilePath, GetDefaultPath());
+
+    private static bool IsSamePath(string a, string b)
+        => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
 
     private static JsonSerializerOptions GetSerializerOptions()
     {
