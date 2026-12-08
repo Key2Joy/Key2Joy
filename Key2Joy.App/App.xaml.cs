@@ -1,4 +1,5 @@
 using System;
+using Key2Joy.Contracts;
 using Key2Joy.Extensions;
 using Key2Joy.LowLevelInput.SimulatedGamePad;
 using Key2Joy.Mapping;
@@ -6,6 +7,9 @@ using Key2Joy.Mapping.Actions.Logic;
 using Key2Joy.Util;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Key2Joy.App;
 
@@ -31,6 +35,21 @@ public partial class App : Application
     /// <param name="args">Details about the launch request and process.</param>
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // Everything below reads from and writes to this directory, crashing without a trace if it can't.
+        if (!Output.CanWriteToAppDataDirectory(out var appDataDirectory, out var error))
+        {
+            PInvoke.MessageBox(
+                HWND.Null,
+                $"{Output.GetAppDataDirectoryNotWritableMessage(appDataDirectory, error)}\n\nKey2Joy will now close.",
+                "Key2Joy can't start",
+                MESSAGEBOX_STYLE.MB_OK | MESSAGEBOX_STYLE.MB_ICONERROR | MESSAGEBOX_STYLE.MB_SETFOREGROUND);
+
+            // Nothing has been initialized and no window exists yet, so there's nothing to clean up.
+            // Unlike Exit() this ends the process right away and with a failure exit code.
+            Environment.Exit(1);
+            return;
+        }
+
         cleanupHandle = Key2JoyManager.InitHandle(OnRunAppCommand);
         var commandLineArguments = Environment.GetCommandLineArgs();
 

@@ -60,14 +60,17 @@ public partial class MainMappingPageViewModel : ObservableObject
     public MainMappingPageViewModel()
         => this.configState = ServiceContainer.Get<IConfigManager>().GetConfigState();
 
-    public void Initialize()
+    /// <returns>Why the last loaded profile couldn't be restored (another profile was loaded instead), or null.</returns>
+    public MappingProfileLoadException? Initialize()
     {
-        var lastLoadedProfile = MappingProfile.RestoreLastLoaded();
+        var lastLoadedProfile = MappingProfile.RestoreLastLoaded(out var loadError);
 
         if (lastLoadedProfile != null)
         {
             this.SetSelectedProfile(lastLoadedProfile);
         }
+
+        return loadError;
     }
 
     public void RefreshMappingList()

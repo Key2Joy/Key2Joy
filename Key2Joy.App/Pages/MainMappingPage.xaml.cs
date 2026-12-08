@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Key2Joy.Mapping;
 using Key2Joy.Mapping.Actions.Logic;
 using Key2Joy.Mapping.Triggers.Mouse;
@@ -16,7 +17,12 @@ public sealed partial class MainMappingPage : Page, IAcceptAppCommands, IInvokeO
 
     private void RootGrid_Loaded(object sender, RoutedEventArgs e)
     {
-        this.ViewModel.Initialize();
+        var loadError = this.ViewModel.Initialize();
+
+        if (loadError != null)
+        {
+            this.ShowProfileLoadError(loadError);
+        }
 
         // Ensure the manager knows which window handle catches all inputs
         Key2JoyManager.Instance.SetHandlerWithInvoke(this);
@@ -37,6 +43,32 @@ public sealed partial class MainMappingPage : Page, IAcceptAppCommands, IInvokeO
         this.MappingGroupsList.RemoveMappingRequested += this.MappingGroupsList_RemoveMappingRequested;
         this.MappingGroupsList.MakeMappingParentlessRequested += this.MappingGroupsList_MakeMappingParentlessRequested;
         this.MappingGroupsList.ChooseNewParentRequested += this.MappingGroupsList_ChooseNewParentRequested;
+    }
+
+    private async void ShowProfileLoadError(MappingProfileLoadException loadError)
+    {
+        var loadedInstead = this.ViewModel.SelectedProfile?.IsDefault == true
+            ? "The default profile was loaded instead."
+            : "A new empty profile was created instead.";
+
+        var dialog = new ContentDialog
+        {
+            Title = "Failed to load profile",
+            Content = $"{loadError.Message}\n\n"
+                + $"{loadedInstead} "
+                + "The file that failed to load was not changed: fix it in a text editor and open it again with 'Load Profile'.",
+            CloseButtonText = "OK",
+            XamlRoot = this.XamlRoot
+        };
+
+        try
+        {
+            await dialog.ShowAsync();
+        }
+        catch (COMException)
+        {
+            // Another dialog (e.g. the gamepad driver warning) is already open. The error is in the log.
+        }
     }
 
     private void MappingGroupsList_EditMappingRequested(object? sender, MappedOption? mappedOption)
